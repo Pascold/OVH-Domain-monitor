@@ -98,16 +98,7 @@ $registryInfo = static function (array $item): array {
     ), $days <= 30];
 };
 
-// Available first, then owned, then taken (soonest expiry first)
-uasort($results, static function (array $a, array $b): int {
-    $order = ['available' => 0, 'owned' => 1, 'taken' => 2, 'unknown' => 3, 'error' => 4];
-    $key = static fn (array $r): array => [
-        $order[$r['status']] ?? 9,
-        $r['status'] === 'taken' ? ($r['registry']['expiration'] ?? '9999') : '',
-        $r['domain'],
-    ];
-    return $key($a) <=> $key($b);
-});
+// Domains are listed in the same order as in DOMAINS (config.env)
 ?>
 <!DOCTYPE html>
 <html lang="en">
