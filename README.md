@@ -15,6 +15,7 @@ Keep the domain list in `config.env` and see the status and pricing on a clean `
 - 📅 Domains in your OVH account are marked **owned**, with expiry date, days left and auto-renew status (highlighted 30 days before expiry)
 - 💰 Prices for available domains: **1st year**, **2 years** and **yearly renewal** (including active OVH promotions)
 - 💱 Display prices in any currency: **USD, EUR, PLN, GBP…** (daily ECB exchange rates)
+- 🗓️ Taken domains show **until when they are registered** (RDAP); if the registry hides it, the registration date and its yearly anniversary
 - 🔔 Urgent **ntfy** push notification when a taken domain becomes available
 - ⚡ Parallel API requests (cURL multi) – fast even with many domains
 - 🗂️ Caching of results, prices and exchange rates; **“Check now”** forces a refresh
@@ -97,6 +98,22 @@ Notes:
 - Checks run by cron **and** by visiting the dashboard (when the cache has expired) both trigger notifications.
 - If sending fails, the notification is retried on the next check.
 
+## 🗓️ When can a taken domain become free?
+
+For taken domains the registry data is fetched via **RDAP** – the official, free JSON successor of WHOIS
+(no API key). The right RDAP server for each extension comes from the [IANA bootstrap file](https://data.iana.org/rdap/dns.json);
+results are cached for 24 hours.
+
+- **Expiry date published** (e.g. `.com`, `.pl`) → `Registered until 2027-06-18 (in 199 days) · since 2016`
+- **Expiry date hidden** → `Registered 2016-06-18 · expiry hidden, next anniversary 2027-06-18` – domains are
+  registered for whole years, so the anniversary is the earliest day it can expire
+- **No RDAP service** (e.g. `.eu`) → nothing is shown
+
+Taken domains are sorted by expiry date and highlighted 30 days before it; `cron.php` lists them in its report.
+
+> An expired domain is **not released immediately** – registries usually keep it in grace/redemption periods
+> for roughly 30–80 days first, and the owner can still renew it. The ntfy alert fires when it is actually available.
+
 ## 💰 How prices are calculated
 
 Prices come from the public OVH catalog for your subsidiary (`/order/catalog/public/domain`):
@@ -168,6 +185,7 @@ Possible statuses: `available`, `owned` (in your OVH account – includes `expir
 │   ├── OvhPricing.php        # Prices from the public OVH catalog
 │   ├── CurrencyConverter.php # Currency conversion (ECB rates)
 │   ├── NtfyNotifier.php      # ntfy push notifications
+│   ├── RdapLookup.php        # Registry dates of taken domains (RDAP)
 │   └── helpers.php           # Cache, HTTP and formatting helpers
 ├── cache/                    # Cached data (ignored by git)
 ├── config.env.example        # Configuration template

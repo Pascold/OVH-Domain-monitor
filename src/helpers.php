@@ -63,6 +63,23 @@ function http_get_json(string $url, int $timeout = 30): array
     return $data;
 }
 
+/** Whole days from today until the given date (negative = in the past). */
+function days_until(string $date): int
+{
+    return (int) floor((strtotime($date) - strtotime('today')) / 86400);
+}
+
+/** "in 12 days", "today", "3 days ago". */
+function relative_days(int $days): string
+{
+    return match (true) {
+        $days < 0 => abs($days) . ' days ago',
+        $days === 0 => 'today',
+        $days === 1 => 'tomorrow',
+        default => "in $days days",
+    };
+}
+
 /** Format an amount like "16.69 PLN", "$12.34", "€9.99". */
 function format_money(?float $amount, string $currency): string
 {

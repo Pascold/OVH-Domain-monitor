@@ -58,20 +58,50 @@ $expiryInfo = static function (array $item): array {
     if (empty($item['expiration'])) {
         return ['Expiry date unknown', false];
     }
-    $days = (int) floor((strtotime($item['expiration']) - strtotime('today')) / 86400);
-    $when = match (true) {
-        $days < 0 => 'expired ' . abs($days) . ' days ago',
-        $days === 0 => 'today',
-        default => "in $days days",
-    };
+    $days = days_until($item['expiration']);
     $renew = $item['autoRenew'] ? 'auto-renew on' : 'auto-renew off';
-    return [sprintf('Expires %s (%s) · %s', $item['expiration'], $when, $renew), $days <= 30];
+    return [sprintf('Expires %s (%s) · %s', $item['expiration'], relative_days($days), $renew), $days <= 30];
 };
 
-// Available domains first, then owned ones
+/**
+ * Taken domains (RDAP): "Registered until 2027-06-18 (in 199 days) · since 2016",
+ * or, when the registry hides the expiry date, the registration date and its yearly anniversary.
+ */
+$registryInfo = static function (array $item): array {
+    $registry = $item['registry'] ?? null;
+    if (!$registry || ($registry['expiration'] === null && $registry['registration'] === null)) {
+        return [$registry['error'] ?? null ? 'No registry data (' . $registry['error'] . ')' : null, false];
+    }
+
+    $since = $registry['registration'] ? ' · since ' . substr($registry['registration'], 0, 4) : '';
+    if ($registry['expiration'] !== null) {
+        $days = days_until($registry['expiration']);
+        return [sprintf('Registered until %s (%s)%s', $registry['expiration'], relative_days($days), $since), $days <= 30];
+    }
+
+    // Domains renew in whole years, so the next anniversary is the earliest possible expiry
+    $anniversary = date('Y') . substr($registry['registration'], 4);
+    if (days_until($anniversary) < 0) {
+        $anniversary = (date('Y') + 1) . substr($registry['registration'], 4);
+    }
+    $days = days_until($anniversary);
+    return [sprintf(
+        'Registered %s · expiry hidden, next anniversary %s (%s)',
+        $registry['registration'],
+        $anniversary,
+        relative_days($days)
+    ), $days <= 30];
+};
+
+// Available first, then owned, then taken (soonest expiry first)
 uasort($results, static function (array $a, array $b): int {
     $order = ['available' => 0, 'owned' => 1, 'taken' => 2, 'unknown' => 3, 'error' => 4];
-    return [$order[$a['status']] ?? 9, $a['domain']] <=> [$order[$b['status']] ?? 9, $b['domain']];
+    $key = static fn (array $r): array => [
+        $order[$r['status']] ?? 9,
+        $r['status'] === 'taken' ? ($r['registry']['expiration'] ?? '9999') : '',
+        $r['domain'],
+    ];
+    return $key($a) <=> $key($b);
 });
 ?>
 <!DOCTYPE html>
@@ -191,6 +221,11 @@ uasort($results, static function (array $a, array $b): int {
                         <?php if ($item['status'] === OvhDomainChecker::STATUS_OWNED): ?>
                             <?php [$expiryText, $expiresSoon] = $expiryInfo($item); ?>
                             <div class="note<?= $expiresSoon ? ' soon' : '' ?>"><?= e($expiryText) ?></div>
+                        <?php elseif ($item['status'] === OvhDomainChecker::STATUS_TAKEN): ?>
+                            <?php [$registryText, $expiresSoon] = $registryInfo($item); ?>
+                            <?php if ($registryText): ?>
+                                <div class="note<?= $expiresSoon ? ' soon' : '' ?>"><?= e($registryText) ?></div>
+                            <?php endif; ?>
                         <?php endif; ?>
                         <?php if ($item['message']): ?>
                             <div class="note"><?= e($item['message']) ?></div>

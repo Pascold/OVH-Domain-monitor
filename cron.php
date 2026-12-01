@@ -82,6 +82,19 @@ if ($expiring !== []) {
     }
 }
 
+// Taken domains whose registration ends within 30 days (RDAP) – they may become free soon
+$takenSoon = array_filter($byStatus(OvhDomainChecker::STATUS_TAKEN), static function (array $item): bool {
+    $expiration = $item['registry']['expiration'] ?? null;
+    return $expiration !== null && days_until($expiration) <= 30;
+});
+if ($takenSoon !== []) {
+    $line();
+    $line(sprintf('Taken – registration ends within 30 days (%d):', count($takenSoon)));
+    foreach ($takenSoon as $item) {
+        $line(sprintf('  * %s  registered until %s', $item['domain'], $item['registry']['expiration']));
+    }
+}
+
 // Problems
 $problems = array_merge($byStatus(OvhDomainChecker::STATUS_UNKNOWN), $byStatus(OvhDomainChecker::STATUS_ERROR));
 foreach ($warnings as $warning) {

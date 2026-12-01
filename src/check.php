@@ -18,6 +18,7 @@ require __DIR__ . '/OvhDomainChecker.php';
 require __DIR__ . '/OvhPricing.php';
 require __DIR__ . '/CurrencyConverter.php';
 require __DIR__ . '/NtfyNotifier.php';
+require __DIR__ . '/RdapLookup.php';
 
 const CACHE_DIR = __DIR__ . '/../cache'; // project root /cache
 
@@ -106,6 +107,18 @@ try {
                 ['key' => $cacheKey, 'checkedAt' => $checkedAt, 'results' => $results, 'warnings' => $warnings],
                 JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE
             ), LOCK_EX);
+        }
+    }
+
+    // --- Registry dates of taken domains (RDAP, cached separately) ---
+    $taken = array_keys(array_filter($results, static fn (array $r): bool => $r['status'] === OvhDomainChecker::STATUS_TAKEN));
+    if ($taken !== []) {
+        try {
+            foreach ((new RdapLookup(CACHE_DIR))->lookup($taken) as $domain => $registry) {
+                $results[$domain]['registry'] = $registry;
+            }
+        } catch (Throwable $exception) {
+            $warnings[] = 'Could not look up registry dates (RDAP): ' . $exception->getMessage();
         }
     }
 
