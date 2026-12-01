@@ -1,0 +1,80 @@
+<?php
+
+declare(strict_types=1);
+
+/** Escape a value for safe HTML output. */
+function e(?string $value): string
+{
+    return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
+}
+
+/**
+ * Return cached JSON data from $file if younger than $ttl seconds,
+ * otherwise compute it with $producer and store it.
+ */
+function cache_remember(string $file, int $ttl, callable $producer): mixed
+{
+    if ($ttl > 0 && is_file($file) && time() - (int) filemtime($file) < $ttl) {
+        $data = json_decode((string) file_get_contents($file), true);
+        if ($data !== null) {
+            return $data;
+        }
+    }
+
+    $data = $producer();
+
+    if ($ttl > 0) {
+        @mkdir(dirname($file), 0775, true);
+        @file_put_contents($file, json_encode($data, JSON_UNESCAPED_UNICODE), LOCK_EX);
+    }
+
+    return $data;
+}
+
+/** Simple GET request returning decoded JSON. */
+function http_get_json(string $url, int $timeout = 30): array
+{
+    $handle = curl_init($url);
+    curl_setopt_array($handle, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT => $timeout,
+        CURLOPT_CONNECTTIMEOUT => 10,
+        CURLOPT_ENCODING => '',
+        CURLOPT_HTTPHEADER => ['Accept: application/json'],
+        CURLOPT_USERAGENT => 'OVH-Domain-Monitor/1.0',
+    ]);
+    $body = curl_exec($handle);
+    $code = (int) curl_getinfo($handle, CURLINFO_HTTP_CODE);
+    $error = curl_error($handle);
+    curl_close($handle);
+
+    if ($body === false) {
+        throw new RuntimeException("Request to $url failed: $error");
+    }
+    if ($code >= 400) {
+        throw new RuntimeException("Request to $url returned HTTP $code.");
+    }
+
+    $data = json_decode((string) $body, true);
+    if (!is_array($data)) {
+        throw new RuntimeException("Invalid JSON received from $url.");
+    }
+
+    return $data;
+}
+
+/** Format an amount like "16.69 PLN", "$12.34", "€9.99". */
+function format_money(?float $amount, string $currency): string
+{
+    if ($amount === null) {
+        return '—';
+    }
+
+    $number = number_format($amount, 2, '.', ' ');
+    return match ($currency) {
+        'USD', 'CAD', 'AUD' => '$' . $number,
+        'EUR' => '€' . $number,
+        'GBP' => '£' . $number,
+        default => $number . ' ' . $currency,
+    };
+}

@@ -1,2 +1,154 @@
-# OVH-Domain-monitor
+# 🌐 OVH Domain Monitor
 
+A lightweight PHP tool that checks the **OVHcloud API** to see whether your favourite domains are free to register.
+Keep the domain list in `config.env` and see the status and pricing on a clean `index.php` dashboard.
+
+![PHP](https://img.shields.io/badge/PHP-8.1%2B-777BB4?logo=php&logoColor=white)
+![OVHcloud](https://img.shields.io/badge/API-OVHcloud-123F6D?logo=ovh&logoColor=white)
+![Zero dependencies](https://img.shields.io/badge/dependencies-0-success)
+
+---
+
+## ✨ Features
+
+- ✅ Status for every domain: **available / taken**
+- 💰 Prices for available domains: **1st year**, **2 years** and **yearly renewal** (including active OVH promotions)
+- 💱 Display prices in any currency: **USD, EUR, PLN, GBP…** (daily ECB exchange rates)
+- ⚡ Parallel API requests (cURL multi) – fast even with many domains
+- 🗂️ Caching of results, prices and exchange rates; **“Check now”** forces a refresh
+- 🔌 JSON endpoint (`index.php?format=json`) for cron jobs, scripts and notifications
+- 🌙 Light and dark theme (follows the system setting)
+- 📦 Zero dependencies – no Composer, just PHP
+
+## 📋 Requirements
+
+- PHP **8.1+** with the `curl` extension (optionally `intl` for internationalized domain names)
+- Apache 2.4 (for `.htaccess`) – e.g. XAMPP or shared hosting
+- An OVHcloud account and API keys (see below)
+
+## 🚀 Installation
+
+```bash
+git clone <repo-url> ovh-domain-monitor
+cd ovh-domain-monitor
+cp config.env.example config.env
+```
+
+Fill in `config.env` and open the page in your browser, e.g. `http://localhost/ovh-domain-monitor/`.
+
+## 🔑 OVH API keys
+
+OVH requires authentication to check domain offers, so you need API keys:
+
+1. Open [eu.api.ovh.com/createToken](https://eu.api.ovh.com/createToken/?GET=/order/cart/*&POST=/order/cart) (the link pre-fills the rights).
+2. Log in, name the application, set **Validity: Unlimited** and make sure the rights are:
+   - `GET /order/cart/*`
+   - `POST /order/cart`
+3. Put the generated values into `config.env` as `OVH_APP_KEY`, `OVH_APP_SECRET` and `OVH_CONSUMER_KEY`.
+
+> The key can only create a cart and read offers – it cannot order anything or change your account.
+
+## ⚙️ Configuration (`config.env`)
+
+| Variable             | Description                                                    | Default              |
+|----------------------|----------------------------------------------------------------|----------------------|
+| `DOMAINS`            | Comma-separated list of domains                                | —                    |
+| `OVH_ENDPOINT`       | API region: `ovh-eu`, `ovh-ca`, `ovh-us`                       | `ovh-eu`             |
+| `OVH_SUBSIDIARY`     | OVH subsidiary – price list & native currency (`PL`, `FR`, `GB`…) | `PL`              |
+| `CURRENCY`           | Display currency (`USD`, `EUR`, `PLN`, `GBP`…), empty = native | subsidiary currency  |
+| `PRICES_INCLUDE_TAX` | Show prices incl. (`true`) or excl. (`false`) VAT              | `true`               |
+| `CACHE_TTL`          | Availability cache in seconds (`0` = no cache)                 | `600`                |
+| `APP_TITLE`          | Page title                                                     | `OVH Domain Monitor` |
+| `TIMEZONE`           | Timezone                                                       | `UTC`                |
+| `OVH_APP_KEY`, `OVH_APP_SECRET`, `OVH_CONSUMER_KEY` | OVH API keys (required)          | —                    |
+
+Example:
+
+```env
+DOMAINS=mycompany.com,mycompany.eu,mycompany.pl
+OVH_SUBSIDIARY=PL
+CURRENCY=USD
+```
+
+## 💰 How prices are calculated
+
+Prices come from the public OVH catalog for your subsidiary (`/order/catalog/public/domain`):
+
+| Column           | Meaning                                                                 |
+|------------------|-------------------------------------------------------------------------|
+| **1st year**     | Registration price (often a promotional price)                          |
+| **2 years**      | 1st year + 2nd year (including an active multi-year promotion, if any)  |
+| **Renewal / yr** | Regular yearly renewal price                                            |
+
+If `CURRENCY` differs from the subsidiary's currency, prices are converted at the daily ECB rate
+([frankfurter.dev](https://frankfurter.dev)) and marked with `≈`. For exact amounts in your currency, choose
+a matching subsidiary (e.g. `GB` for GBP, `FR` for EUR). Premium domains show only the 1st-year price
+from the cart, since their renewal price is set by the registry.
+
+## 🔌 JSON API
+
+```
+GET /index.php?format=json            # results (from cache)
+GET /index.php?format=json&refresh=1  # force a fresh check
+```
+
+```json
+{
+  "ok": true,
+  "checkedAt": "2026-12-01T16:30:00+01:00",
+  "cached": false,
+  "currency": "PLN",
+  "pricesIncludeTax": true,
+  "convertedPrices": false,
+  "results": [
+    {
+      "domain": "mycompany.pl",
+      "status": "available",
+      "premium": false,
+      "message": null,
+      "prices": { "firstYear": 16.69, "twoYears": 54.99, "renewal": 58.99, "promo": "Promo multiyear .PL" }
+    }
+  ]
+}
+```
+
+Possible statuses: `available`, `taken`, `unknown` (no offers, e.g. unsupported extension), `error`.
+
+## 🔍 How it works
+
+1. A temporary cart is created: `POST /order/cart`
+2. Offers are requested for every domain: `GET /order/cart/{cartId}/domain?domain=...`
+3. A `create` offer with `orderable: true` → domain is **available**; a `transfer` offer → domain is **taken**
+4. Prices are looked up in the public catalog (cached for 24h) and optionally converted (rates cached for 12h)
+
+## 🔒 Security
+
+- `config.env` is listed in `.gitignore` – it never ends up in the repository
+- `.htaccess` blocks access to `.env`, `.md`, `.json` files and the `src/`, `cache/` and `.git/` directories
+- `.htaccess` contains a ready-to-use (commented out) **Basic Auth** block for public servers
+
+## 📁 Structure
+
+```
+├── index.php                 # Dashboard + JSON endpoint
+├── src/
+│   ├── Env.php               # config.env parser
+│   ├── OvhDomainChecker.php  # Availability check (OVH API, signed requests)
+│   ├── OvhPricing.php        # Prices from the public OVH catalog
+│   ├── CurrencyConverter.php # Currency conversion (ECB rates)
+│   └── helpers.php           # Cache, HTTP and formatting helpers
+├── cache/                    # Cached data (ignored by git)
+├── config.env.example        # Configuration template
+├── .htaccess
+└── .gitignore
+```
+
+## ⏰ Scheduled checks (cron)
+
+```cron
+*/30 * * * * curl -s "https://your-domain.com/ovh-domain-monitor/?format=json&refresh=1" > /dev/null
+```
+
+---
+
+Private project · data provided by the [OVHcloud API](https://api.ovh.com/).

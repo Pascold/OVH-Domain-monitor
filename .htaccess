@@ -1,0 +1,26 @@
+# OVH Domain Monitor
+
+Options -Indexes
+DirectoryIndex index.php
+
+# Block config, hidden and documentation files
+<FilesMatch "(^\.|\.(env|example|md|json|log|ini|lock)$)">
+    Require all denied
+</FilesMatch>
+
+# Block source, cache and git directories
+RedirectMatch 404 ^/?(.*/)?(src|cache|\.git)(/|$)
+
+# Security headers
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "DENY"
+    Header always set Referrer-Policy "no-referrer"
+    Header always set X-Robots-Tag "noindex, nofollow"
+</IfModule>
+
+# (Optional) password protection – uncomment and create a .htpasswd file outside the web root
+# AuthType Basic
+# AuthName "OVH Domain Monitor"
+# AuthUserFile /full/path/to/.htpasswd
+# Require valid-user
