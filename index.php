@@ -28,6 +28,21 @@ if (($_GET['format'] ?? '') === 'json') {
 }
 
 $counts = array_count_values(array_column($results, 'status'));
+
+// Total 1st-year cost of all available domains (and their yearly renewal afterwards)
+$totalFirstYear = $totalRenewal = 0.0;
+$unpriced = 0;
+foreach ($results as $item) {
+    if ($item['status'] !== OvhDomainChecker::STATUS_AVAILABLE) {
+        continue;
+    }
+    if (($item['prices']['firstYear'] ?? null) === null) {
+        $unpriced++;
+        continue;
+    }
+    $totalFirstYear += $item['prices']['firstYear'];
+    $totalRenewal += $item['prices']['renewal'] ?? 0;
+}
 $labels = [
     OvhDomainChecker::STATUS_AVAILABLE => 'Available',
     OvhDomainChecker::STATUS_OWNED => 'Owned',
@@ -88,7 +103,7 @@ uasort($results, static function (array $a, array $b): int {
             border-radius: 8px; font-weight: 600; font-size: .9rem;
         }
         .btn:hover { filter: brightness(1.1); }
-        .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 28px 0; }
+        .stats { display: grid; grid-template-columns: repeat(4, 1fr) 1.6fr; gap: 12px; margin: 28px 0; }
         .stat { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
         .stat b { display: block; font-size: 1.8rem; }
         .stat span { color: var(--muted); font-size: .85rem; }
@@ -124,6 +139,7 @@ uasort($results, static function (array $a, array $b): int {
         footer a { color: inherit; }
         @media (max-width: 720px) {
             .stats { grid-template-columns: 1fr 1fr; }
+            .stat.total { grid-column: 1 / -1; }
             .row { grid-template-columns: 1fr auto; }
             .prices { grid-column: 1 / -1; grid-row: 2; grid-template-columns: repeat(3, 1fr); text-align: left; }
         }
@@ -156,6 +172,14 @@ uasort($results, static function (array $a, array $b): int {
             <div class="stat"><b style="color: var(--blue)"><?= $counts['owned'] ?? 0 ?></b><span>Owned</span></div>
             <div class="stat"><b style="color: var(--red)"><?= $counts['taken'] ?? 0 ?></b><span>Taken</span></div>
             <div class="stat"><b><?= count($results) ?></b><span>Monitored</span></div>
+            <div class="stat total">
+                <b style="color: var(--green)"><?= e($money($currency ? $totalFirstYear : null)) ?></b>
+                <span>
+                    All available – 1st year
+                    <?php if ($currency && $totalRenewal > 0): ?>· then <?= e($money($totalRenewal)) ?> / yr<?php endif; ?>
+                    <?php if ($unpriced): ?>· <?= $unpriced ?> without price<?php endif; ?>
+                </span>
+            </div>
         </section>
 
         <section class="list">
