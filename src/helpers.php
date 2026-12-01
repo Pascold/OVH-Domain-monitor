@@ -87,11 +87,12 @@ function format_money(?float $amount, string $currency): string
         return '—';
     }
 
-    $number = number_format($amount, 2, '.', ' ');
+    // Non-breaking spaces keep "1 158.29 PLN" on one line
+    $number = number_format($amount, 2, '.', "\u{00A0}");
     return match ($currency) {
         'USD', 'CAD', 'AUD' => '$' . $number,
         'EUR' => '€' . $number,
         'GBP' => '£' . $number,
-        default => $number . ' ' . $currency,
+        default => $number . "\u{00A0}" . $currency,
     };
 }

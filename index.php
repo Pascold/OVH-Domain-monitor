@@ -29,10 +29,15 @@ if (($_GET['format'] ?? '') === 'json') {
 
 $counts = array_count_values(array_column($results, 'status'));
 
-// Total 1st-year cost of all available domains (and their yearly renewal afterwards)
-$totalFirstYear = $totalRenewal = 0.0;
+// Total 1st-year cost of all available domains, their yearly renewal afterwards,
+// and the yearly renewal of the domains you already own
+$totalFirstYear = $totalRenewal = $ownedRenewal = 0.0;
 $unpriced = 0;
 foreach ($results as $item) {
+    if ($item['status'] === OvhDomainChecker::STATUS_OWNED) {
+        $ownedRenewal += $item['prices']['renewal'] ?? 0;
+        continue;
+    }
     if ($item['status'] !== OvhDomainChecker::STATUS_AVAILABLE) {
         continue;
     }
@@ -133,7 +138,17 @@ uasort($results, static function (array $a, array $b): int {
             border-radius: 8px; font-weight: 600; font-size: .9rem;
         }
         .btn:hover { filter: brightness(1.1); }
-        .stats { display: grid; grid-template-columns: repeat(4, 1fr) 1.6fr; gap: 12px; margin: 28px 0; }
+        .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 28px 0 12px; }
+        .costs {
+            display: grid; grid-template-columns: repeat(3, 1fr); margin-bottom: 28px;
+            background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+        }
+        .cost { padding: 16px 18px; display: flex; flex-direction: column; gap: 2px; }
+        .cost + .cost { border-left: 1px solid var(--border); }
+        .cost span { color: var(--muted); font-size: .8rem; text-transform: uppercase; letter-spacing: .03em; }
+        .cost b { font-size: 1.45rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+        .cost em { font-style: normal; font-size: .9rem; font-weight: 500; color: var(--muted); }
+        .cost small { color: var(--muted); font-size: .8rem; }
         .stat { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
         .stat b { display: block; font-size: 1.8rem; }
         .stat span { color: var(--muted); font-size: .85rem; }
@@ -169,7 +184,8 @@ uasort($results, static function (array $a, array $b): int {
         footer a { color: inherit; }
         @media (max-width: 720px) {
             .stats { grid-template-columns: 1fr 1fr; }
-            .stat.total { grid-column: 1 / -1; }
+            .costs { grid-template-columns: 1fr; }
+            .cost + .cost { border-left: 0; border-top: 1px solid var(--border); }
             .row { grid-template-columns: 1fr auto; }
             .prices { grid-column: 1 / -1; grid-row: 2; grid-template-columns: repeat(3, 1fr); text-align: left; }
         }
@@ -202,15 +218,27 @@ uasort($results, static function (array $a, array $b): int {
             <div class="stat"><b style="color: var(--blue)"><?= $counts['owned'] ?? 0 ?></b><span>Owned</span></div>
             <div class="stat"><b style="color: var(--red)"><?= $counts['taken'] ?? 0 ?></b><span>Taken</span></div>
             <div class="stat"><b><?= count($results) ?></b><span>Monitored</span></div>
-            <div class="stat total">
-                <b style="color: var(--green)"><?= e($money($currency ? $totalFirstYear : null)) ?></b>
-                <span>
-                    All available – 1st year
-                    <?php if ($currency && $totalRenewal > 0): ?>· then <?= e($money($totalRenewal)) ?> / yr<?php endif; ?>
-                    <?php if ($unpriced): ?>· <?= $unpriced ?> without price<?php endif; ?>
-                </span>
-            </div>
         </section>
+
+        <?php if ($currency && ($totalFirstYear > 0 || $ownedRenewal > 0)): ?>
+            <section class="costs">
+                <div class="cost">
+                    <span>Buy all available – 1st year</span>
+                    <b style="color: var(--green)"><?= e($money($totalFirstYear)) ?></b>
+                    <small><?= $counts['available'] ?? 0 ?> domains<?= $unpriced ? " · $unpriced without price" : '' ?></small>
+                </div>
+                <div class="cost">
+                    <span>Their renewal after that</span>
+                    <b><?= e($money($totalRenewal)) ?><em> / yr</em></b>
+                    <small>from the 2nd year on</small>
+                </div>
+                <div class="cost">
+                    <span>Total renewal incl. owned</span>
+                    <b style="color: var(--blue)"><?= e($money($totalRenewal + $ownedRenewal)) ?><em> / yr</em></b>
+                    <small>+ <?= e($money($ownedRenewal)) ?> for your <?= $counts['owned'] ?? 0 ?> owned</small>
+                </div>
+            </section>
+        <?php endif; ?>
 
         <section class="list">
             <?php foreach ($results as $item): ?>
