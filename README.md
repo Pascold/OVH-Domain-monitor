@@ -41,7 +41,7 @@ Fill in `config.env` and open the page in your browser, e.g. `http://localhost/o
 
 OVH requires authentication to check domain offers, so you need API keys:
 
-1. Open [eu.api.ovh.com/createToken](https://eu.api.ovh.com/createToken/?GET=/order/cart/*&POST=/order/cart&GET=/domain&GET=/domain/*) (the link pre-fills the rights).
+1. Open [eu.api.ovh.com/createToken](https://eu.api.ovh.com/createToken/?GET=/domain/*&GET=/domain&GET=/order/cart/*&POST=/order/cart) (the link pre-fills the rights).
 2. Log in, name the application, set **Validity: Unlimited** and make sure the rights are:
    - `GET /order/cart/*` and `POST /order/cart` – availability check
    - `GET /domain` and `GET /domain/*` – your own domains and their expiry dates (optional)
