@@ -31,6 +31,7 @@ function normalizeDomain(string $domain): ?string
 
 $error = null;
 $pricingError = null;
+$warnings = [];
 $results = [];
 $checkedAt = null;
 $fromCache = false;
@@ -64,7 +65,7 @@ try {
     $ttl = max(0, $env->int('CACHE_TTL', 600));
     $forceRefresh = isset($_GET['refresh']);
     $cacheFile = CACHE_DIR . '/results.json';
-    $cacheKey = sha1('v2|' . implode(',', $domains) . '|' . $subsidiary);
+    $cacheKey = sha1('v3|' . implode(',', $domains) . '|' . $subsidiary);
 
     $cache = is_file($cacheFile) ? json_decode((string) file_get_contents($cacheFile), true) : null;
     if (
@@ -73,6 +74,7 @@ try {
         && time() - (int) ($cache['checkedAt'] ?? 0) < $ttl
     ) {
         $results = $cache['results'];
+        $warnings = $cache['warnings'] ?? [];
         $checkedAt = (int) $cache['checkedAt'];
         $fromCache = true;
     } else {
@@ -84,12 +86,13 @@ try {
             consumerKey: $env->get('OVH_CONSUMER_KEY'),
         );
         $results = $checker->checkMany($domains);
+        $warnings = $checker->warnings();
         $checkedAt = time();
 
         if ($ttl > 0) {
             @mkdir(CACHE_DIR, 0775, true);
             @file_put_contents($cacheFile, json_encode(
-                ['key' => $cacheKey, 'checkedAt' => $checkedAt, 'results' => $results],
+                ['key' => $cacheKey, 'checkedAt' => $checkedAt, 'results' => $results, 'warnings' => $warnings],
                 JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE
             ), LOCK_EX);
         }
@@ -119,6 +122,14 @@ try {
                         'promo' => $catalogPrices['promo'],
                     ];
                 }
+            } elseif ($item['status'] === OvhDomainChecker::STATUS_OWNED && ($catalogPrices = $pricing->forDomain($domain))) {
+                // Owned domains: only the renewal price is relevant
+                $prices = [
+                    'firstYear' => null,
+                    'twoYears' => null,
+                    'renewal' => $converter->convert($catalogPrices['renewal']),
+                    'promo' => null,
+                ];
             }
             $results[$domain]['prices'] = $prices;
         }
@@ -137,6 +148,7 @@ if (($_GET['format'] ?? '') === 'json') {
         'ok' => $error === null,
         'error' => $error,
         'pricingError' => $pricingError,
+        'warnings' => $warnings,
         'checkedAt' => $checkedAt ? date(DATE_ATOM, $checkedAt) : null,
         'cached' => $fromCache,
         'currency' => $currency ?: null,
@@ -153,15 +165,32 @@ if (($_GET['format'] ?? '') === 'json') {
 $counts = array_count_values(array_column($results, 'status'));
 $labels = [
     OvhDomainChecker::STATUS_AVAILABLE => 'Available',
+    OvhDomainChecker::STATUS_OWNED => 'Owned',
     OvhDomainChecker::STATUS_TAKEN => 'Taken',
     OvhDomainChecker::STATUS_UNKNOWN => 'Unknown',
     OvhDomainChecker::STATUS_ERROR => 'Error',
 ];
 $approx = $converter?->isConverting() ? '≈ ' : '';
+$money = static fn (?float $amount): string => $amount === null ? '—' : $approx . format_money($amount, $currency);
 
-// Available domains first
+/** "Expires 2027-03-15 (in 104 days) · auto-renew on" + whether it expires within 30 days. */
+$expiryInfo = static function (array $item): array {
+    if (empty($item['expiration'])) {
+        return ['Expiry date unknown', false];
+    }
+    $days = (int) floor((strtotime($item['expiration']) - strtotime('today')) / 86400);
+    $when = match (true) {
+        $days < 0 => 'expired ' . abs($days) . ' days ago',
+        $days === 0 => 'today',
+        default => "in $days days",
+    };
+    $renew = $item['autoRenew'] ? 'auto-renew on' : 'auto-renew off';
+    return [sprintf('Expires %s (%s) · %s', $item['expiration'], $when, $renew), $days <= 30];
+};
+
+// Available domains first, then owned ones
 uasort($results, static function (array $a, array $b): int {
-    $order = ['available' => 0, 'taken' => 1, 'unknown' => 2, 'error' => 3];
+    $order = ['available' => 0, 'owned' => 1, 'taken' => 2, 'unknown' => 3, 'error' => 4];
     return [$order[$a['status']] ?? 9, $a['domain']] <=> [$order[$b['status']] ?? 9, $b['domain']];
 });
 ?>
@@ -194,7 +223,7 @@ uasort($results, static function (array $a, array $b): int {
             border-radius: 8px; font-weight: 600; font-size: .9rem;
         }
         .btn:hover { filter: brightness(1.1); }
-        .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 28px 0; }
+        .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 28px 0; }
         .stat { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
         .stat b { display: block; font-size: 1.8rem; }
         .stat span { color: var(--muted); font-size: .85rem; }
@@ -217,6 +246,8 @@ uasort($results, static function (array $a, array $b): int {
         .badge::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
         .available { color: var(--green); background: color-mix(in srgb, var(--green) 14%, transparent); }
         .taken     { color: var(--red);   background: color-mix(in srgb, var(--red) 14%, transparent); }
+        .owned     { color: var(--blue);  background: color-mix(in srgb, var(--blue) 16%, transparent); }
+        .note.soon { color: var(--amber); font-weight: 600; }
         .unknown, .error { color: var(--amber); background: color-mix(in srgb, var(--amber) 14%, transparent); }
         .alert {
             margin-top: 28px; padding: 14px 18px; border-radius: 12px;
@@ -227,7 +258,7 @@ uasort($results, static function (array $a, array $b): int {
         footer { margin-top: 24px; color: var(--muted); font-size: .8rem; text-align: center; }
         footer a { color: inherit; }
         @media (max-width: 720px) {
-            .stats { grid-template-columns: 1fr; }
+            .stats { grid-template-columns: 1fr 1fr; }
             .row { grid-template-columns: 1fr auto; }
             .prices { grid-column: 1 / -1; grid-row: 2; grid-template-columns: repeat(3, 1fr); text-align: left; }
         }
@@ -257,6 +288,7 @@ uasort($results, static function (array $a, array $b): int {
     <?php else: ?>
         <section class="stats">
             <div class="stat"><b style="color: var(--green)"><?= $counts['available'] ?? 0 ?></b><span>Available</span></div>
+            <div class="stat"><b style="color: var(--blue)"><?= $counts['owned'] ?? 0 ?></b><span>Owned</span></div>
             <div class="stat"><b style="color: var(--red)"><?= $counts['taken'] ?? 0 ?></b><span>Taken</span></div>
             <div class="stat"><b><?= count($results) ?></b><span>Monitored</span></div>
         </section>
@@ -267,6 +299,10 @@ uasort($results, static function (array $a, array $b): int {
                 <div class="row">
                     <div>
                         <div class="domain"><?= e($item['domain']) ?></div>
+                        <?php if ($item['status'] === OvhDomainChecker::STATUS_OWNED): ?>
+                            <?php [$expiryText, $expiresSoon] = $expiryInfo($item); ?>
+                            <div class="note<?= $expiresSoon ? ' soon' : '' ?>"><?= e($expiryText) ?></div>
+                        <?php endif; ?>
                         <?php if ($item['message']): ?>
                             <div class="note"><?= e($item['message']) ?></div>
                         <?php elseif ($item['premium']): ?>
@@ -277,9 +313,9 @@ uasort($results, static function (array $a, array $b): int {
                     </div>
                     <div class="prices">
                         <?php if ($prices): ?>
-                            <div><small>1st year</small><?= $approx . e(format_money($prices['firstYear'], $currency)) ?></div>
-                            <div><small>2 years</small><?= $prices['twoYears'] !== null ? $approx . e(format_money($prices['twoYears'], $currency)) : '—' ?></div>
-                            <div><small>Renewal / yr</small><?= $prices['renewal'] !== null ? $approx . e(format_money($prices['renewal'], $currency)) : '—' ?></div>
+                            <div><small>1st year</small><?= e($money($prices['firstYear'])) ?></div>
+                            <div><small>2 years</small><?= e($money($prices['twoYears'])) ?></div>
+                            <div><small>Renewal / yr</small><?= e($money($prices['renewal'])) ?></div>
                         <?php endif; ?>
                     </div>
                     <div class="status">
@@ -289,6 +325,10 @@ uasort($results, static function (array $a, array $b): int {
             <?php endforeach; ?>
         </section>
     <?php endif; ?>
+
+    <?php foreach ($warnings as $warning): ?>
+        <div class="alert warn"><strong>Warning:</strong> <?= e($warning) ?></div>
+    <?php endforeach; ?>
 
     <?php if ($pricingError): ?>
         <div class="alert warn"><strong>Prices unavailable:</strong> <?= e($pricingError) ?></div>

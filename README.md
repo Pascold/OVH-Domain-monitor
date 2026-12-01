@@ -11,7 +11,8 @@ Keep the domain list in `config.env` and see the status and pricing on a clean `
 
 ## ✨ Features
 
-- ✅ Status for every domain: **available / taken**
+- ✅ Status for every domain: **available / owned / taken**
+- 📅 Domains in your OVH account are marked **owned**, with expiry date, days left and auto-renew status (highlighted 30 days before expiry)
 - 💰 Prices for available domains: **1st year**, **2 years** and **yearly renewal** (including active OVH promotions)
 - 💱 Display prices in any currency: **USD, EUR, PLN, GBP…** (daily ECB exchange rates)
 - ⚡ Parallel API requests (cURL multi) – fast even with many domains
@@ -40,13 +41,14 @@ Fill in `config.env` and open the page in your browser, e.g. `http://localhost/o
 
 OVH requires authentication to check domain offers, so you need API keys:
 
-1. Open [eu.api.ovh.com/createToken](https://eu.api.ovh.com/createToken/?GET=/order/cart/*&POST=/order/cart) (the link pre-fills the rights).
+1. Open [eu.api.ovh.com/createToken](https://eu.api.ovh.com/createToken/?GET=/order/cart/*&POST=/order/cart&GET=/domain&GET=/domain/*) (the link pre-fills the rights).
 2. Log in, name the application, set **Validity: Unlimited** and make sure the rights are:
-   - `GET /order/cart/*`
-   - `POST /order/cart`
+   - `GET /order/cart/*` and `POST /order/cart` – availability check
+   - `GET /domain` and `GET /domain/*` – your own domains and their expiry dates (optional)
 3. Put the generated values into `config.env` as `OVH_APP_KEY`, `OVH_APP_SECRET` and `OVH_CONSUMER_KEY`.
 
-> The key can only create a cart and read offers – it cannot order anything or change your account.
+> The key is read-only apart from creating a cart – it cannot order anything or change your account.
+> Rights of an existing key cannot be changed; to add the `/domain` rights, generate a new key.
 
 ## ⚙️ Configuration (`config.env`)
 
@@ -112,14 +114,16 @@ GET /index.php?format=json&refresh=1  # force a fresh check
 }
 ```
 
-Possible statuses: `available`, `taken`, `unknown` (no offers, e.g. unsupported extension), `error`.
+Possible statuses: `available`, `owned` (in your OVH account – includes `expiration` and `autoRenew`), `taken`,
+`unknown` (no offers, e.g. unsupported extension), `error`. Owned domains get only the `renewal` price.
 
 ## 🔍 How it works
 
 1. A temporary cart is created: `POST /order/cart`
 2. Offers are requested for every domain: `GET /order/cart/{cartId}/domain?domain=...`
 3. A `create` offer with `orderable: true` → domain is **available**; a `transfer` offer → domain is **taken**
-4. Prices are looked up in the public catalog (cached for 24h) and optionally converted (rates cached for 12h)
+4. Domains listed in `GET /domain` (your account) are marked **owned**; expiry comes from `GET /domain/{name}/serviceInfos`
+5. Prices are looked up in the public catalog (cached for 24h) and optionally converted (rates cached for 12h)
 
 ## 🔒 Security
 

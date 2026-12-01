@@ -12,6 +12,7 @@ final class OvhDomainChecker
 {
     public const STATUS_AVAILABLE = 'available';
     public const STATUS_TAKEN = 'taken';
+    public const STATUS_OWNED = 'owned';
     public const STATUS_UNKNOWN = 'unknown';
     public const STATUS_ERROR = 'error';
 
@@ -22,6 +23,9 @@ final class OvhDomainChecker
     ];
 
     private ?int $timeDelta = null;
+
+    /** @var list<string> */
+    private array $warnings = [];
 
     public function __construct(
         private readonly string $baseUrl,
@@ -41,7 +45,7 @@ final class OvhDomainChecker
 
     /**
      * @param list<string> $domains
-     * @return array<string, array{domain: string, status: string, premium: bool, premiumPrice: ?array, message: ?string}>
+     * @return array<string, array{domain: string, status: string, premium: bool, premiumPrice: ?array, message: ?string, expiration: ?string, autoRenew: ?bool}>
      */
     public function checkMany(array $domains): array
     {
@@ -66,12 +70,80 @@ final class OvhDomainChecker
         }
 
         // Query all domains in parallel
+        $paths = [];
+        foreach ($domains as $domain) {
+            $paths[$domain] = sprintf('/order/cart/%s/domain?domain=%s', rawurlencode($cartId), rawurlencode($domain));
+        }
+
+        foreach ($this->parallelGet($paths) as $domain => $response) {
+            $results[$domain] = $response['error'] !== null
+                ? $this->result($domain, self::STATUS_ERROR, message: $response['error'])
+                : $this->interpret($domain, $response['data']);
+        }
+
+        $this->markOwned($results);
+
+        return $results;
+    }
+
+    /** Non-fatal problems from the last check (e.g. missing API rights for owned domains). */
+    public function warnings(): array
+    {
+        return $this->warnings;
+    }
+
+    /**
+     * Domains already in the user's OVH account get the "owned" status
+     * together with their expiration date and auto-renew setting.
+     */
+    private function markOwned(array &$results): void
+    {
+        try {
+            $owned = $this->request('GET', '/domain');
+        } catch (RuntimeException $exception) {
+            $this->warnings[] = 'Could not read your OVH domains (' . $exception->getMessage() . '). '
+                . 'Add the GET /domain and GET /domain/* rights to your API key to see owned domains and their expiry dates.';
+            return;
+        }
+
+        $owned = array_map('strtolower', array_filter($owned, 'is_string'));
+        $mine = array_values(array_intersect(array_keys($results), $owned));
+        if ($mine === []) {
+            return;
+        }
+
+        $paths = [];
+        foreach ($mine as $domain) {
+            $paths[$domain] = '/domain/' . rawurlencode($domain) . '/serviceInfos';
+        }
+
+        foreach ($this->parallelGet($paths) as $domain => $response) {
+            $info = $response['data'] ?? [];
+            $renew = $info['renew'] ?? [];
+            $results[$domain] = array_merge($this->result(
+                $domain,
+                self::STATUS_OWNED,
+                message: $response['error'] !== null ? 'Could not load service info: ' . $response['error'] : null,
+            ), [
+                'expiration' => $info['expiration'] ?? null,
+                'autoRenew' => ($renew['automatic'] ?? false) === true && ($renew['deleteAtExpiration'] ?? false) !== true,
+            ]);
+        }
+    }
+
+    /**
+     * Run signed GET requests in parallel.
+     *
+     * @param array<string, string> $paths key => API path
+     * @return array<string, array{data: ?array, error: ?string}>
+     */
+    private function parallelGet(array $paths): array
+    {
         $multi = curl_multi_init();
         $handles = [];
-        foreach ($domains as $domain) {
-            $path = sprintf('/order/cart/%s/domain?domain=%s', rawurlencode($cartId), rawurlencode($domain));
-            $handles[$domain] = $this->makeHandle('GET', $path);
-            curl_multi_add_handle($multi, $handles[$domain]);
+        foreach ($paths as $key => $path) {
+            $handles[$key] = $this->makeHandle('GET', $path);
+            curl_multi_add_handle($multi, $handles[$key]);
         }
 
         do {
@@ -81,30 +153,27 @@ final class OvhDomainChecker
             }
         } while ($running && $status === CURLM_OK);
 
-        foreach ($handles as $domain => $handle) {
+        $responses = [];
+        foreach ($handles as $key => $handle) {
             $body = (string) curl_multi_getcontent($handle);
             $code = (int) curl_getinfo($handle, CURLINFO_HTTP_CODE);
             $curlError = curl_error($handle);
             curl_multi_remove_handle($multi, $handle);
             curl_close($handle);
 
-            if ($curlError !== '') {
-                $results[$domain] = $this->result($domain, self::STATUS_ERROR, message: $curlError);
-                continue;
-            }
-
             $data = json_decode($body, true);
-            if ($code >= 400 || !is_array($data)) {
-                $message = is_array($data) ? ($data['message'] ?? null) : null;
-                $results[$domain] = $this->result($domain, self::STATUS_ERROR, message: $message ?? "HTTP $code");
-                continue;
+            $error = null;
+            if ($curlError !== '') {
+                $error = $curlError;
+            } elseif ($code >= 400 || !is_array($data)) {
+                $error = (is_array($data) ? ($data['message'] ?? null) : null) ?? "HTTP $code";
             }
 
-            $results[$domain] = $this->interpret($domain, $data);
+            $responses[$key] = ['data' => $error === null ? $data : null, 'error' => $error];
         }
         curl_multi_close($multi);
 
-        return $results;
+        return $responses;
     }
 
     /**
@@ -171,7 +240,10 @@ final class OvhDomainChecker
         ?array $premiumPrice = null,
         ?string $message = null,
     ): array {
-        return compact('domain', 'status', 'premium', 'premiumPrice', 'message');
+        return compact('domain', 'status', 'premium', 'premiumPrice', 'message') + [
+            'expiration' => null, // owned domains only
+            'autoRenew' => null,
+        ];
     }
 
     private function request(string $method, string $path, ?array $body = null): array
