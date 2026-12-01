@@ -15,6 +15,7 @@ Keep the domain list in `config.env` and see the status and pricing on a clean `
 - 📅 Domains in your OVH account are marked **owned**, with expiry date, days left and auto-renew status (highlighted 30 days before expiry)
 - 💰 Prices for available domains: **1st year**, **2 years** and **yearly renewal** (including active OVH promotions)
 - 💱 Display prices in any currency: **USD, EUR, PLN, GBP…** (daily ECB exchange rates)
+- 🔔 Urgent **ntfy** push notification when a taken domain becomes available
 - ⚡ Parallel API requests (cURL multi) – fast even with many domains
 - 🗂️ Caching of results, prices and exchange rates; **“Check now”** forces a refresh
 - 🔌 JSON endpoint (`index.php?format=json`) for cron jobs, scripts and notifications
@@ -62,6 +63,10 @@ OVH requires authentication to check domain offers, so you need API keys:
 | `CACHE_TTL`          | Availability cache in seconds (`0` = no cache)                 | `600`                |
 | `APP_TITLE`          | Page title                                                     | `OVH Domain Monitor` |
 | `TIMEZONE`           | Timezone                                                       | `UTC`                |
+| `NTFY_URL`           | ntfy server                                                    | `https://ntfy.sh`    |
+| `NTFY_TOPIC`         | ntfy topic; empty = notifications off                          | —                    |
+| `NTFY_TOKEN`         | ntfy access token (protected topics)                           | —                    |
+| `APP_URL`            | Dashboard URL opened when tapping a notification               | —                    |
 | `OVH_APP_KEY`, `OVH_APP_SECRET`, `OVH_CONSUMER_KEY` | OVH API keys (required)          | —                    |
 
 Example:
@@ -71,6 +76,26 @@ DOMAINS=mycompany.com,mycompany.eu,mycompany.pl
 OVH_SUBSIDIARY=PL
 CURRENCY=USD
 ```
+
+## 🔔 ntfy notifications
+
+When a domain that was **taken** at the previous check shows up as **available**, an urgent
+(priority 5) push notification is sent to your [ntfy](https://ntfy.sh) topic, including the price.
+
+1. Install the ntfy app ([Android](https://play.google.com/store/apps/details?id=io.heckel.ntfy) / [iOS](https://apps.apple.com/app/ntfy/id1625396347)) and subscribe to a topic.
+   On public `ntfy.sh` anyone who knows the topic name can read it – use a long random name.
+2. Set `NTFY_TOPIC` (and optionally `NTFY_URL`, `NTFY_TOKEN`, `APP_URL`) in `config.env`.
+3. Send a test notification:
+
+   ```bash
+   php cron.php --test-ntfy
+   ```
+
+Notes:
+- Status history is stored in `cache/state.json`; temporary errors don't reset it, so you won't get false alerts.
+- The very first check only records statuses – nothing is sent until a domain actually changes.
+- Checks run by cron **and** by visiting the dashboard (when the cache has expired) both trigger notifications.
+- If sending fails, the notification is retried on the next check.
 
 ## 💰 How prices are calculated
 
@@ -142,6 +167,7 @@ Possible statuses: `available`, `owned` (in your OVH account – includes `expir
 │   ├── OvhDomainChecker.php  # Availability check (OVH API, signed requests)
 │   ├── OvhPricing.php        # Prices from the public OVH catalog
 │   ├── CurrencyConverter.php # Currency conversion (ECB rates)
+│   ├── NtfyNotifier.php      # ntfy push notifications
 │   └── helpers.php           # Cache, HTTP and formatting helpers
 ├── cache/                    # Cached data (ignored by git)
 ├── config.env.example        # Configuration template

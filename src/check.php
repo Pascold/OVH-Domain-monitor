@@ -7,7 +7,7 @@ declare(strict_types=1);
  *
  * Set $forceRefresh = true before including this file to bypass the results cache.
  * Defines: $error, $pricingError, $warnings, $results, $checkedAt, $fromCache, $invalid,
- *          $title, $currency, $converter, $includeTax.
+ *          $title, $currency, $converter, $includeTax, $notified.
  */
 
 $forceRefresh ??= false;
@@ -17,6 +17,7 @@ require __DIR__ . '/Env.php';
 require __DIR__ . '/OvhDomainChecker.php';
 require __DIR__ . '/OvhPricing.php';
 require __DIR__ . '/CurrencyConverter.php';
+require __DIR__ . '/NtfyNotifier.php';
 
 const CACHE_DIR = __DIR__ . '/../cache'; // project root /cache
 
@@ -50,6 +51,7 @@ $title = 'OVH Domain Monitor';
 $currency = '';
 $converter = null;
 $includeTax = true;
+$notified = [];
 
 try {
     $env = Env::load(__DIR__ . '/../config.env');
@@ -145,6 +147,65 @@ try {
     } catch (Throwable $exception) {
         $pricingError = $exception->getMessage();
     }
+
+    // --- Notifications: taken -> available (fresh checks only) ---
+    if (!$fromCache) {
+        $notified = notifyNewlyAvailable($results, NtfyNotifier::fromEnv($env), $currency, $warnings);
+    }
 } catch (Throwable $exception) {
     $error = $exception->getMessage();
+}
+
+/**
+ * Compares the results with the last known status of each domain (cache/state.json)
+ * and sends an urgent ntfy notification for every domain that went from taken to available.
+ * Only definitive statuses are remembered, so a temporary error does not reset the history.
+ *
+ * @return list<string> domains that were notified
+ */
+function notifyNewlyAvailable(array $results, ?NtfyNotifier $ntfy, string $currency, array &$warnings): array
+{
+    $stateFile = CACHE_DIR . '/state.json';
+    $state = is_file($stateFile) ? (json_decode((string) file_get_contents($stateFile), true) ?: []) : [];
+    $definitive = [OvhDomainChecker::STATUS_AVAILABLE, OvhDomainChecker::STATUS_TAKEN, OvhDomainChecker::STATUS_OWNED];
+    $notified = [];
+
+    foreach ($results as $domain => $item) {
+        if (!in_array($item['status'], $definitive, true)) {
+            continue;
+        }
+
+        $becameAvailable = ($state[$domain] ?? null) === OvhDomainChecker::STATUS_TAKEN
+            && $item['status'] === OvhDomainChecker::STATUS_AVAILABLE;
+
+        if ($becameAvailable && $ntfy !== null) {
+            $prices = $item['prices'] ?? null;
+            $message = "$domain is now available for registration.";
+            if (($prices['firstYear'] ?? null) !== null) {
+                $message .= sprintf(
+                    "\n1st year: %s · renewal: %s / yr",
+                    format_money($prices['firstYear'], $currency),
+                    format_money($prices['renewal'] ?? null, $currency)
+                );
+            }
+            if ($item['premium']) {
+                $message .= "\nPremium domain.";
+            }
+
+            try {
+                $ntfy->send("Domain available: $domain", $message, NtfyNotifier::PRIORITY_URGENT, ['rotating_light', 'globe_with_meridians']);
+                $notified[] = $domain;
+            } catch (Throwable $exception) {
+                $warnings[] = "Could not send ntfy notification for $domain: " . $exception->getMessage();
+                continue; // keep the old status so the notification is retried next time
+            }
+        }
+
+        $state[$domain] = $item['status'];
+    }
+
+    @mkdir(CACHE_DIR, 0775, true);
+    @file_put_contents($stateFile, json_encode($state, JSON_PRETTY_PRINT), LOCK_EX);
+
+    return $notified;
 }

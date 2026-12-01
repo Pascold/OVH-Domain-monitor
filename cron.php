@@ -6,7 +6,8 @@ declare(strict_types=1);
  * Cron entry point: forces a fresh check (refreshing the dashboard cache)
  * and prints a short plain-text report.
  *
- *   php cron.php
+ *   php cron.php              # run the check
+ *   php cron.php --test-ntfy  # send a test notification to the configured ntfy topic
  *
  * Exit code: 0 = OK, 1 = the check failed.
  */
@@ -14,6 +15,19 @@ declare(strict_types=1);
 if (PHP_SAPI !== 'cli') {
     http_response_code(403);
     exit('Forbidden');
+}
+
+if (in_array('--test-ntfy', $argv ?? [], true)) {
+    require __DIR__ . '/src/helpers.php';
+    require __DIR__ . '/src/Env.php';
+    require __DIR__ . '/src/NtfyNotifier.php';
+
+    $ntfy = NtfyNotifier::fromEnv(Env::load(__DIR__ . '/config.env'));
+    if ($ntfy === null) {
+        exit("NTFY_TOPIC is not set in config.env.\n");
+    }
+    $ntfy->send('OVH Domain Monitor – test', 'Notifications are working.', NtfyNotifier::PRIORITY_URGENT, ['white_check_mark']);
+    exit("Test notification sent.\n");
 }
 
 $forceRefresh = true;
@@ -44,6 +58,11 @@ foreach ($available as $item) {
         $money($prices['renewal'] ?? null),
         $item['premium'] ? ' [premium]' : ''
     ));
+}
+
+if ($notified !== []) {
+    $line();
+    $line('ntfy: sent urgent notification for ' . implode(', ', $notified));
 }
 
 // Owned domains expiring within 30 days
