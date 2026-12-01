@@ -4,7 +4,7 @@ Options -Indexes
 DirectoryIndex index.php
 
 # Block config, hidden and documentation files
-<FilesMatch "(^\.|\.(env|example|md|json|log|ini|lock)$)">
+<FilesMatch "(^\.|^cron\.php$|\.(env|example|md|json|log|ini|lock)$)">
     Require all denied
 </FilesMatch>
 

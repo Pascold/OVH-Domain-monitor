@@ -135,7 +135,9 @@ Possible statuses: `available`, `owned` (in your OVH account – includes `expir
 
 ```
 ├── index.php                 # Dashboard + JSON endpoint
+├── cron.php                  # CLI entry point for scheduled checks
 ├── src/
+│   ├── check.php             # Shared check logic (used by index.php and cron.php)
 │   ├── Env.php               # config.env parser
 │   ├── OvhDomainChecker.php  # Availability check (OVH API, signed requests)
 │   ├── OvhPricing.php        # Prices from the public OVH catalog
@@ -148,6 +150,26 @@ Possible statuses: `available`, `owned` (in your OVH account – includes `expir
 ```
 
 ## ⏰ Scheduled checks (cron)
+
+`cron.php` forces a fresh check (so the dashboard is always up to date) and prints a short text report:
+available domains with prices, owned domains expiring within 30 days, and any problems.
+It only runs from the command line – web access is blocked.
+
+**Hosting control panel** (e.g. OVHcloud Web Hosting → Cron jobs):
+
+| Field     | Value                                             |
+|-----------|---------------------------------------------------|
+| Command   | `www/ovh-domain-monitor/cron.php` (path from the hosting root) |
+| Frequency | e.g. every hour                                   |
+| Language  | PHP 8.1 or newer                                  |
+
+**Linux crontab** (`crontab -e`):
+
+```cron
+0 * * * * php /path/to/ovh-domain-monitor/cron.php > /dev/null
+```
+
+**Without CLI access** – call the dashboard URL instead:
 
 ```cron
 */30 * * * * curl -s "https://your-domain.com/ovh-domain-monitor/?format=json&refresh=1" > /dev/null
