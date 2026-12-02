@@ -6,6 +6,9 @@ Keep the domain list in `config.env` and see the status and pricing on a clean `
 ![PHP](https://img.shields.io/badge/PHP-8.1%2B-777BB4?logo=php&logoColor=white)
 ![OVHcloud](https://img.shields.io/badge/API-OVHcloud-123F6D?logo=ovh&logoColor=white)
 ![Zero dependencies](https://img.shields.io/badge/dependencies-0-success)
+![License: MIT](https://img.shields.io/badge/license-MIT-blue)
+
+![OVH Domain Monitor dashboard](docs/screenshot.png)
 
 ---
 
@@ -32,7 +35,7 @@ Keep the domain list in `config.env` and see the status and pricing on a clean `
 ## 🚀 Installation
 
 ```bash
-git clone <repo-url> ovh-domain-monitor
+git clone https://github.com/Pascold/OVH-Domain-monitor.git ovh-domain-monitor
 cd ovh-domain-monitor
 cp config.env.example config.env
 ```
@@ -188,9 +191,11 @@ Possible statuses: `available`, `owned` (in your OVH account – includes `expir
 │   ├── RdapLookup.php        # Registry dates of taken domains (RDAP)
 │   └── helpers.php           # Cache, HTTP and formatting helpers
 ├── cache/                    # Cached data (ignored by git)
+├── docs/                     # README screenshot
 ├── config.env.example        # Configuration template
 ├── .htaccess
-└── .gitignore
+├── .gitignore
+└── LICENSE
 ```
 
 ## ⏰ Scheduled checks (cron)
@@ -219,6 +224,10 @@ It only runs from the command line – web access is blocked.
 */30 * * * * curl -s "https://your-domain.com/ovh-domain-monitor/?format=json&refresh=1" > /dev/null
 ```
 
+## 📄 License
+
+[MIT](LICENSE) © Pascold
+
 ---
 
-Private project · data provided by the [OVHcloud API](https://api.ovh.com/).
+Data provided by the [OVHcloud API](https://api.ovh.com/). This is an independent project, not affiliated with or endorsed by OVHcloud.
